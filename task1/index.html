@@ -1,0 +1,77 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CPU 排程｜出餐排程</title><link rel="stylesheet" href="../style.css"><main>
+<a href="../index.html">回首頁</a><h1>出餐排程：CPU Scheduling</h1>
+<div class="card">每行一張訂單：到達時間, 料理時間（P1、P2…依序編號）<br>
+<textarea id="t" rows="5">0,5
+1,3
+2,1</textarea><br><select id="a"><option>FCFS</option><option>SJF</option><option>RR</option></select>
+RR 的 Quantum <input id="q" type="number" min="1" value="2" style="width:80px">
+<button id="go">開始出餐</button></div>
+<div class="stage" id="stage"><div class="a" style="left:2%;top:90px">👨‍🍳<small>主廚 CPU</small></div><div style="position:absolute;left:2%;top:200px;width:22%"><div id="bar"></div></div></div>
+<div class="card"><button id="prev">上一步</button><button id="next">下一步</button><button id="play">自動播放</button>
+<h2 id="now"></h2><p>Ready Queue（等候中的訂單）</p><div class="row" id="queue"></div><p>Gantt Chart</p><div class="row" id="gantt"></div></div>
+<div class="card" id="result"></div><div class="card"><h2>遊戲：換你當店長</h2><p>每次挑一位客人（非搶先）。你能讓平均等待跟 SJF 一樣短嗎？</p><button id="start">開店</button><div id="game"></div></div></main>
+<script>
+const $=id=>document.getElementById(id),col=i=>`hsl(${i*67%360} 55% 35%)`;
+let steps=[],k=0,timer;
+function run(P,alg,q){
+ const p=P.map((x,i)=>({...x,id:i,left:x.b})),wait=[...p].sort((x,y)=>x.at-y.at||x.id-y.id),ready=[],log=[];
+ let t=0,done=0;const admit=()=>{while(wait.length&&wait[0].at<=t)ready.push(wait.shift())};
+ while(done<p.length){
+  admit();
+  if(!ready.length){log.push({s:t,e:wait[0].at,id:-1,q:[]});t=wait[0].at;continue}
+  if(alg=='SJF')ready.sort((x,y)=>x.b-y.b||x.at-y.at||x.id-y.id);
+  const c=ready.shift(),n=alg=='RR'?Math.min(q,c.left):c.left,s=t;
+  const snap=ready.map(x=>x.id);t+=n;c.left-=n;log.push({s,e:t,id:c.id,q:snap,left:c.left});
+  admit();
+  if(c.left)ready.push(c);else{done++;c.w=t-c.at-c.b}
+ }
+ return{log,p,avg:p.reduce((s,x)=>s+x.w,0)/p.length};
+}
+function draw(){
+ const x=steps[k],name=i=>'P'+(i+1);
+ $('now').textContent=`時間 ${x.s}–${x.e}：`+(x.id<0?'主廚休息（CPU idle）':`主廚正在做 ${name(x.id)}，之後剩 ${x.left}`);
+ $('queue').innerHTML=x.q.map(i=>`<span class="chip" style="background:${col(i)}">${name(i)}</span>`).join('')||'（空的）';
+ $('gantt').innerHTML=steps.slice(0,k+1).map(g=>`<span class="chip" style="flex:${g.e-g.s};background:${g.id<0?'#777':col(g.id)}">${g.id<0?'idle':name(g.id)}<br><small>${g.s}–${g.e}</small></span>`).join('');
+ $('prev').disabled=!k;$('next').disabled=k==steps.length-1;
+}
+function stop(){clearInterval(timer);timer=0}
+function go(){
+ stop();
+ const P=$('t').value.trim().split('\n').map(l=>{const v=l.split(/[,，]/).map(Number);return{at:v[0],b:v[1],n:v.length}}),q=+$('q').value;
+ if(P.length>20||P.some(x=>x.n!=2||!Number.isInteger(x.at)||!Number.isInteger(x.b)||x.at<0||x.b<1||x.at>999||x.b>999)||!Number.isInteger(q)||q<1)
+  return alert('請輸入 1–20 行「到達時間,料理時間」：到達 0–999、料理 1–999、Quantum 為正整數');
+ const r=run(P,$('a').value,q);steps=r.log;JOB=r.p;k=0;$("stage").querySelectorAll(".g").forEach(e=>e.remove());
+ JOB.forEach(j=>$("stage").insertAdjacentHTML("beforeend",`<div class="a g" id="g${j.id}" style="left:110%;top:90px"></div>`));draw();
+ $('result').innerHTML=`<h2>${$('a').value} 平均 Waiting Time：${r.avg.toFixed(2)}</h2><table><tr><th>訂單<th>到達<th>料理<th>等待</tr>`+
+ r.p.map(x=>`<tr><td>P${x.id+1}<td>${x.at}<td>${x.b}<td>${x.w}</tr>`).join('')+'</table><h2>三種演算法比一比</h2><p>先猜誰讓客人等最少，再按按鈕。</p><button id="cmp">揭曉排名</button><div id="rank"></div>';
+ $('cmp').onclick=()=>$('rank').innerHTML=['FCFS','SJF','RR'].map(a=>[a,run(P,a,q).avg]).sort((x,y)=>x[1]-y[1]).map(x=>`<p>${x[0]}：${x[1].toFixed(2)}</p>`).join('');
+}
+$('go').onclick=go;$('prev').onclick=()=>{stop();k--;draw()};$('next').onclick=()=>{stop();k++;draw()};
+$('play').onclick=()=>{stop();if(k==steps.length-1)k=0;draw();timer=setInterval(()=>{if(k<steps.length-1){k++;draw()}else stop()},900)};
+let JOB=[];const base=draw;
+draw=function(){
+ base();const x=steps[k];
+ JOB.forEach(j=>{
+  const e=$('g'+j.id),pos=x.q.indexOf(j.id),done=x.id!=j.id&&!steps.slice(k).some(s=>s.id==j.id);
+  const waited=x.s-j.at-steps.slice(0,k).reduce((a,s)=>a+(s.id==j.id?s.e-s.s:0),0);
+  let left='110%',top=90,face=waited>8?'😡':waited>3?'😐':'🙂',say=`等了 ${waited}`;
+  if(x.id==j.id){left='17%';face='🍜';say='用餐中'}
+  else if(done){left=(2+j.id%10*9)+'%';top=4;face='😋';say='吃飽了'}
+  else if(pos>=0)left=(34+pos*Math.min(13,60/x.q.length))+'%';
+  e.style.left=left;e.style.top=top+'px';e.innerHTML=`${face}<small>P${j.id+1} ${say}</small>`;
+ });
+ const b=$('bar');b.className='';b.offsetWidth;if(x.id>=0)b.className='bar cook';
+};
+$('start').onclick=()=>{
+ let t=0,sum=0,left=[...JOB];
+ const turn=(msg='')=>{
+  if(!left.length){const me=sum/JOB.length,best=run(JOB,'SJF',1).avg;
+   $('game').innerHTML=`<h2>打烊！你的平均等待 ${me.toFixed(2)}，SJF 是 ${best.toFixed(2)}</h2><p>${me<=best+1e-9?'🏆 金牌店長':'有客人在碎念了，試試先做快的。'}</p>`;return}
+  t=Math.max(t,Math.min(...left.map(j=>j.at)));
+  $('game').innerHTML=`<p>現在時間 ${t}　${msg}</p>`;
+  left.filter(j=>j.at<=t).forEach(j=>{const b=document.createElement('button');b.textContent=`🙋 P${j.id+1}（需 ${j.b}，已等 ${t-j.at}）`;
+   b.onclick=()=>{sum+=t-j.at;t+=j.b;left=left.filter(y=>y!=j);turn(`P${j.id+1} 出餐完成`)};$('game').append(b)});
+ };turn();
+};
+go();
+</script>
