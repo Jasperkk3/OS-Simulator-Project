@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>程序同步｜搶帳本</title><link rel="stylesheet" href="../style.css"><main>
+<a href="../index.html">回首頁</a><h1>搶帳本：Process Synchronization</h1>
+<p>阿明（Thread A）和小美（Thread B）各賣出一碗麵，都要讓 counter 加 1。由你決定誰先動。</p>
+<div class="card"><select id="m"><option value="0">無鎖</option><option value="1">Mutex</option></select>
+<button id="reset">重新開始</button><button id="demo">示範交錯執行</button></div>
+<div class="stage" id="stage"><div class="a" style="left:44%;top:70px">📒<small id="board"></small></div><div class="a" id="w0">🧑‍🍳<small></small></div><div class="a" id="w1">👩‍🍳<small></small></div><div class="a" id="key">🔑</div></div>
+<div class="card"><h2>帳本 counter = <span id="c"></span></h2><p id="lock"></p><div class="row" id="th"></div></div>
+<div class="card"><h2>執行紀錄</h2><ol id="log"></ol></div><div class="card"><h2>Producer–Consumer：包子出爐</h2><p>蒸籠只有 5 格。滿了主廚要睡，空了客人要等。</p>
+<button id="make">主廚出爐</button><button id="eat">客人取餐</button><button id="auto">自動營業</button>
+客人速度 <select id="rate"><option value=".3">慢</option><option value=".5" selected>普通</option><option value=".75">快</option></select>
+<div class="row" id="buf"></div><p id="sem"></p><p id="msg"></p></div></main>
+<script>
+const $=id=>document.getElementById(id),ops=['LOAD','ADD','STORE'],N=['A 阿明','B 小美'];
+let c,T,owner,queue,logs,timer;
+function reset(){clearInterval(timer);c=0;T=[{pc:0,r:'-'},{pc:0,r:'-'}];owner=null;queue=[];logs=[];draw()}
+function step(i){
+ const t=T[i],mutex=$('m').value=='1';if(t.pc>2)return;
+ if(mutex){
+  if(owner===null){owner=i;logs.push(N[i]+' 拿到鑰匙（lock）')}
+  if(owner!==i){if(!queue.includes(i)){queue.push(i);logs.push(N[i]+' 被擋住，進入等待佇列')}return draw()}
+ }
+ const op=ops[t.pc++];
+ if(op=='LOAD')t.r=c;else if(op=='ADD')t.r++;else c=t.r;
+ logs.push(`${N[i]} ${op}：暫存值 ${t.r}，counter ${c}`);
+ if(mutex&&op=='STORE'){logs.push(N[i]+' 歸還鑰匙（unlock）');owner=queue.length?queue.shift():null;if(owner!==null)logs.push('鑰匙交給 '+N[owner])}
+ draw();
+}
+function draw(){
+ $('c').textContent=c;const mutex=$('m').value=='1';
+ $('lock').textContent=mutex?`鑰匙持有者：${owner===null?'無人':N[owner]}｜等待佇列：${queue.map(i=>N[i]).join('、')||'空'}`:'目前沒有鎖，誰都能碰帳本。';
+ $('th').innerHTML=T.map((t,i)=>`<div class="chip ${owner===i?'now':''}" style="flex:1"><h2>${owner===i?'🔑 ':''}Thread ${N[i]}</h2><p>暫存值：${t.r}</p><p>${ops.map((o,j)=>j<t.pc?'✓'+o:o).join('　')}</p><button onclick="step(${i})" ${t.pc>2||queue.includes(i)?'disabled':''}>${t.pc>2?'完成':queue.includes(i)?'等待中':'執行 '+ops[t.pc]}</button></div>`).join('');
+ if(T.every(t=>t.pc>2))logs.at(-1).startsWith('結果')||logs.push(c==2?'結果：2，兩碗都記到了':'結果：1，發生 Lost Update，少記一碗');
+ $('log').innerHTML=logs.map(x=>`<li>${x}</li>`).join('');
+}
+$('reset').onclick=$('m').onchange=reset;
+$('demo').onclick=()=>{reset();const s=[0,1,0,1,0,1,1,1];timer=setInterval(()=>{if(!s.length)return clearInterval(timer);const i=s.shift();if(!queue.includes(i))step(i)},700)};
+let last=null;const base=draw,act=step;
+step=i=>{last=i;act(i)};
+draw=function(){
+ base();const m=$('m').value=='1';$('board').textContent='counter '+c;
+ T.forEach((t,i)=>{const w=$('w'+i),q=queue.includes(i),near=m?owner===i:last===i&&t.pc<3;
+  w.style.left=near?(i?'55%':'31%'):q?'44%':(i?'82%':'4%');w.style.top=q?'170px':'80px';w.style.zIndex=near?2:1;
+  w.querySelector('small').textContent=q?'💤 排隊中':`手上記著 ${t.r}`});
+ const k=$('key');k.style.display=m?'':'none';k.style.left=owner===null?'47%':owner?'62%':'38%';k.style.top='20px';
+};
+let n=0,pz=0,cz=0,run;
+function pc(msg=''){
+ $('buf').innerHTML=[0,1,2,3,4].map(i=>`<div class="plate">${i<n?'🥟':''}</div>`).join('');
+ $('sem').textContent=`semaphore empty = ${5-n}，full = ${n}｜睡著的 Producer：${pz?'👨‍🍳💤':'無'}｜等待的 Consumer：${'🧍'.repeat(cz)||'無'}`;$('msg').textContent=msg;
+}
+function make(){if(pz)return pc('主廚還在睡，要等客人拿走包子');if(cz){cz--;return pc('包子一出爐就交給排隊客人（signal full）')}if(n==5){pz=1;return pc('蒸籠滿了，wait(empty) 讓主廚睡著')}n++;pc('lock → 放入包子 → unlock → signal(full)')}
+function eat(){if(!n){cz=Math.min(cz+1,8);return pc('沒包子，wait(full) 讓客人排隊')}n--;if(pz){pz=0;n++;return pc('拿走一顆，signal(empty) 叫醒主廚補上')}pc('lock → 拿走包子 → unlock → signal(empty)')}
+$('make').onclick=make;$('eat').onclick=eat;
+$('auto').onclick=()=>{if(run){clearInterval(run);run=0}else run=setInterval(()=>Math.random()<$('rate').value?eat():make(),900);$('auto').textContent=run?'暫停營業':'自動營業'};
+pc();reset();
+</script>
