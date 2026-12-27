@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>頁面置換｜料理檯</title><link rel="stylesheet" href="../style.css"><main>
+<a href="../index.html">回首頁</a><h1>料理檯：Page Replacement</h1>
+<p>料理檯的格子是 Frame，每樣食材是一個 Page。檯面上沒有，就得跑一趟倉庫（Page Fault）。</p>
+<div class="card">Reference String <input id="s" size="34" value="1 2 3 4 1 2 5 1 2 3 4 5"><br>
+Frame 數量 <input id="n" type="number" min="1" max="10" value="3">
+<select id="a"><option>FIFO</option><option>LRU</option><option>Clock</option></select><button id="go">開始備料</button></div>
+<div class="card"><h2>料理檯現況</h2><div class="row" id="desk"></div></div>
+<div class="card"><button id="prev">上一步</button><button id="next">下一步</button><button id="all">看全部</button>
+<h2 id="why"></h2><div id="tab"></div></div><div class="card" id="sum"></div><div class="card"><h2>遊戲：你當備料員</h2><p>檯面滿了由你決定收走誰，挑戰 FIFO 和 LRU。</p><button id="start">開始挑戰</button><div id="game"></div></div></main>
+<script>
+const $=id=>document.getElementById(id);let H=[],k=0;
+function run(R,n,alg){
+ const f=Array(n).fill(null),loaded=[],used=[],ref=[],log=[];let hand=0;
+ R.forEach((p,t)=>{
+  let i=f.indexOf(p),hit=i>=0,why=`${p} 已在檯面上（Page Hit）`;
+  if(!hit){
+   i=f.indexOf(null);
+   if(i<0){
+    if(alg=='Clock'){while(ref[hand]){ref[hand]=0;hand=(hand+1)%n}i=hand;why='指針找到 reference bit 為 0'}
+    else{const a=alg=='FIFO'?loaded:used;i=a.indexOf(Math.min(...a));why=alg=='FIFO'?'它最早進場':'它最久沒被使用'}
+    why=`收走 ${f[i]}、放入 ${p}：${why}`;
+   }else why=`有空格，放入 ${p}`;
+   f[i]=p;loaded[i]=t;if(alg=='Clock')hand=(i+1)%n;
+  }
+  used[i]=t;ref[i]=1;log.push({p,f:[...f],i,hit,why});
+ });
+ return log;
+}
+const faults=h=>h.filter(x=>!x.hit).length;
+function draw(){
+ const x=H[k],n=x.f.length,v=H.slice(0,k+1);
+ $('why').textContent=`第 ${k+1} 次：${x.why}`;
+ $('tab').innerHTML='<table><tr><th>存取'+v.map(h=>`<th>${h.p}`).join('')+'</tr>'+[...Array(n)].map((_,r)=>`<tr><th>F${r+1}`+v.map(h=>`<td class="${r==h.i?(h.hit?'hit':'fault'):''}">${h.f[r]??''}`).join('')+'</tr>').join('')+'<tr><th>結果'+v.map(h=>`<td>${h.hit?'Hit':'Fault'}`).join('')+'</tr></table>'+`<p>目前 Hit ${v.length-faults(v)} 次，Fault ${faults(v)} 次</p>`;
+ $('prev').disabled=!k;$('next').disabled=k==H.length-1;
+}
+function go(){
+ const R=$('s').value.trim().split(/[\s,，]+/).map(Number),n=+$('n').value;
+ if(!$('s').value.trim()||R.length>60||R.some(x=>!Number.isInteger(x)||x<0)||!Number.isInteger(n)||n<1||n>10)return alert('請輸入 1–60 個非負整數，Frame 為 1–10');
+ H=run(R,n,$('a').value);k=0;draw();
+ $('sum').innerHTML='<h2>同一份菜單，誰跑倉庫最少？</h2>'+['FIFO','LRU','Clock'].map(a=>{const F=faults(run(R,n,a));return`<p>${a}：Hit ${R.length-F}，Fault ${F}</p>`}).join('');
+}
+$('go').onclick=go;$('prev').onclick=()=>{k--;draw()};$('next').onclick=()=>{k++;draw()};$('all').onclick=()=>{k=H.length-1;draw()};
+const food=p=>'🥬🥩🍅🥚🧅🍄🌽🐟🧀🥕'.match(/./gu)[p%10],base=draw;
+draw=function(){base();const x=H[k];$('desk').innerHTML=x.f.map((p,i)=>`<div class="plate ${i==x.i?(x.hit?'hit now':'fault now'):''}" style="${i==x.i?'':'animation:none'}">${p===null?'':food(p)+'<small style="font-size:14px;text-align:center">'+p+'</small>'}</div>`).join('')};
+$('start').onclick=()=>{
+ const R=$('s').value.trim().split(/[\s,，]+/).map(Number),n=+$('n').value;go();
+ let t=0,miss=0;const f=[];
+ const turn=()=>{
+  while(t<R.length&&(f.includes(R[t])||f.length<n)){if(!f.includes(R[t])){f.push(R[t]);miss++}t++}
+  const g=$('game');
+  if(t==R.length){g.innerHTML=`<h2>收工！你 ${miss} 次 Fault，FIFO ${faults(run(R,n,'FIFO'))}，LRU ${faults(run(R,n,'LRU'))}</h2>`;return}
+  g.innerHTML=`<p>需要 ${food(R[t])} ${R[t]}，接下來：${R.slice(t+1,t+6).join(' ')||'沒有了'}。收走哪一個？</p>`;
+  f.forEach((p,i)=>{const b=document.createElement('button');b.textContent=`${food(p)} ${p}`;b.onclick=()=>{f[i]=R[t];miss++;t++;turn()};g.append(b)});
+ };turn();
+};
+go();
+</script>
